@@ -243,4 +243,103 @@ expect "lockfiles absent from the diff body" "$r"
 body=$(sed -n '/^# Diff/,$p' "$rpfile")
 [[ $body == *"a.txt"* && $body != *"diff --git a/package-lock.json"* && $body != *"diff --git a/pkg/package-lock.json"* && $body != *"diff --git a/yarn.lock"* ]] && r=ok || r=bad
 expect "reviewer prompt's Diff block has a.txt but no lockfile diffs" "$r"
+
+# ── Antigravity (agy) support: subagents, env.sh allowlist, and orchestrator ──
+cat > "$T/stub/agy" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == --help ]]; then echo "${STUB_HELP:---disable-slash-commands --mode --model}"; exit 0; fi
+if [[ -n "${STUB_ARGS_STDOUT:-}" ]]; then echo "ARGS: $*"; else echo "ARGS: $*" >&2; fi
+if [[ -n "${STUB_STDIN_FILE:-}" ]]; then cat > "$STUB_STDIN_FILE"; else cat >/dev/null; fi
+if [[ -n "${STUB_OUT:-}" ]]; then cat "$STUB_OUT"; else echo "## Changes"; echo "agy ok"; fi
+STUB
+chmod +x "$T/stub/agy"
+
+sed -i 's/^IMPLEMENTER_CLI=.*/IMPLEMENTER_CLI=agy/; s/^IMPLEMENTER_MODEL=.*/IMPLEMENTER_MODEL=gemini-4-neon-medium/; s|^IMPLEMENTER_FLAGS=.*|IMPLEMENTER_FLAGS="--dangerously-skip-permissions"|' "$T/config/roles.conf"
+unset STUB_OUT STUB_HELP STUB_ARGS_STDOUT
+export STUB_STDIN_FILE="$T/agy.stdin"
+rm -f "$R"/*-implementer.* "$R/env.sh"
+GEMINI_TEST_VAR=g1 ANTIGRAVITY_TEST_VAR=a2 AGY_TEST_VAR=y3 GOOGLE_TEST_VAR=o4 \
+  bash -c 'rc=0; wrap=$("$0/bin/subagent" implementer 2>&1) || rc=$?; printf "%s\n%s" "$rc" "$wrap" > "$1"' "$T" "$T/agy.wrap"
+rc=$(head -n1 "$T/agy.wrap"); wrap=$(tail -n +2 "$T/agy.wrap")
+apfile=$(ls "$R"/[0-9][0-9]-implementer.prompt.md | tail -1); astem=${apfile%.prompt.md}
+args=$(grep -h '^ARGS:' "$astem.log" "$astem.console" 2>/dev/null | head -1 || true)
+[[ $rc == 0 && $args == *"--model gemini-4-neon-medium"* && $args == *"--disable-slash-commands"* \
+   && $args == *"--dangerously-skip-permissions"* && $args == *"-p Follow the instructions provided on stdin."* ]] && r=ok || r=bad
+expect "agy implementer: passes --model, --disable-slash-commands, flags, and -p" "$r"
+[[ $args == *"--dangerously-skip-permissions -p "* ]] && r=ok || r=bad
+expect "agy implementer: places -p after flags" "$r"
+cmp -s "$apfile" "$T/agy.stdin" && r=ok || r=bad
+expect "agy implementer: receives full assembled prompt on stdin" "$r"
+grep -q '^agy ok$' "$astem.out.md" && [[ $wrap != *"ARGS:"* && $wrap != *'▶'* ]] && r=ok || r=bad
+expect "agy implementer: writes stdout to out.md without leaking transcript" "$r"
+grep -q 'GEMINI_TEST_VAR' "$R/env.sh" && grep -q 'ANTIGRAVITY_TEST_VAR' "$R/env.sh" \
+  && grep -q 'AGY_TEST_VAR' "$R/env.sh" && grep -q 'GOOGLE_TEST_VAR' "$R/env.sh" && r=ok || r=bad
+expect "env.sh allowlist preserves GEMINI/ANTIGRAVITY/AGY/GOOGLE vars" "$r"
+
+export STUB_HELP="--model --mode"
+rm -f "$R"/*-implementer.*
+rc=0; "$T/bin/subagent" implementer >/dev/null 2>&1 || rc=$?
+apfile=$(ls "$R"/[0-9][0-9]-implementer.prompt.md | tail -1); astem=${apfile%.prompt.md}
+args=$(grep -h '^ARGS:' "$astem.log" "$astem.console" 2>/dev/null | head -1 || true)
+[[ $rc == 0 && $args != *"--disable-slash-commands"* ]] && r=ok || r=bad
+expect "agy implementer: omits --disable-slash-commands when CLI lacks it" "$r"
+unset STUB_HELP
+
+sed -i 's/^IMPLEMENTER_MODEL=.*/IMPLEMENTER_MODEL=""/' "$T/config/roles.conf"
+rm -f "$R"/*-implementer.*
+rc=0; "$T/bin/subagent" implementer >/dev/null 2>&1 || rc=$?
+apfile=$(ls "$R"/[0-9][0-9]-implementer.prompt.md | tail -1); astem=${apfile%.prompt.md}
+args=$(grep -h '^ARGS:' "$astem.log" "$astem.console" 2>/dev/null | head -1 || true)
+[[ $rc == 0 && $args != *"--model"* ]] && r=ok || r=bad
+expect "agy implementer: omits --model when IMPLEMENTER_MODEL is empty" "$r"
+
+# agy reviewer: verdict extraction and review-latest.md publishing
+sed -i 's/^REVIEWER_CLI=.*/REVIEWER_CLI=agy/; s/^REVIEWER_MODEL=.*/REVIEWER_MODEL=gemini-4-neon-high/; s/^REVIEWER_FLAGS=.*/REVIEWER_FLAGS="--mode plan"/' "$T/config/roles.conf"
+export STUB_OUT="$T/review.out"
+{ echo "## Findings"; echo "None."; echo "## Summary"; echo "Looks good."; echo "VERDICT: APPROVE"; } > "$STUB_OUT"
+review "agy reviewer: verdict APPROVE extracted and published" APPROVE
+unset STUB_OUT STUB_STDIN_FILE
+
+# pastir orchestrator with ORCHESTRATOR_CLI=agy
+sed -i 's/^ORCHESTRATOR_CLI=.*/ORCHESTRATOR_CLI=agy/; s/^ORCHESTRATOR_MODEL=.*/ORCHESTRATOR_MODEL=gemini-4-hydrogen-medium/; s|^ORCHESTRATOR_FLAGS=.*|ORCHESTRATOR_FLAGS="--mode auto"|' "$T/config/roles.conf"
+W=$(mktemp -d)
+( cd "$W" && git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m i
+  STUB_ARGS_STDOUT=1 STUB_STDIN_FILE="$W/orch.stdin" PATH="$T/stub:$PATH" LOOP_HOME="$T" \
+    "$T/bin/pastir" --headless --max 2 -C "$W" "build feature" >/dev/null 2>&1 || true )
+olog=$(cat "$W"/.pastir/runs/*/orchestrator.log 2>/dev/null || true)
+oprompt=$(cat "$W"/.pastir/runs/*/orchestrator.prompt.md 2>/dev/null || true)
+ostdin=$(cat "$W/orch.stdin" 2>/dev/null || true)
+args="$olog"
+[[ $olog == *"--model gemini-4-hydrogen-medium"* && $olog == *"--disable-slash-commands"* \
+   && $olog == *"--mode auto"* && $olog == *"-p Start the loop following the instructions provided on stdin."* ]] && r=ok || r=bad
+expect "pastir agy orchestrator: passes --model, --disable-slash-commands, flags, and -p" "$r"
+[[ -n $oprompt && $oprompt == "$ostdin" && $oprompt == *"# Role: Orchestrator"* && $oprompt == *"Start the loop."* ]] && r=ok || r=bad
+expect "pastir agy orchestrator: sends combined orchestrator.prompt.md on stdin" "$r"
+
+# Invalid ORCHESTRATOR_CLI fails with exit 2
+sed -i 's/^ORCHESTRATOR_CLI=.*/ORCHESTRATOR_CLI=bogus/' "$T/config/roles.conf"
+rc=0; err=$(cd "$W" && PATH="$T/stub:$PATH" LOOP_HOME="$T" "$T/bin/pastir" --headless -C "$W" "x" 2>&1) || rc=$?
+args="rc=$rc err=$err"
+[[ $rc == 2 && $err == *"ORCHESTRATOR_CLI in roles.conf must be claude or agy"* ]] && r=ok || r=bad
+expect "pastir: invalid ORCHESTRATOR_CLI fails with exit 2" "$r"
+
+# Missing ORCHESTRATOR_CLI defaults to claude
+sed -i '/^ORCHESTRATOR_CLI=/d' "$T/config/roles.conf"
+pstub_save=$(cat "$T/stub/claude")
+cat > "$T/stub/claude" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == --help ]]; then echo "--strict-mcp-config --disable-slash-commands --tools"; exit 0; fi
+echo "CLAUDE-ARGS: $*"
+STUB
+chmod +x "$T/stub/claude"
+rm -rf "$W"
+W2=$(mktemp -d)
+( cd "$W2" && git init -q && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m i
+  PATH="$T/stub:$PATH" LOOP_HOME="$T" "$T/bin/pastir" --headless -C "$W2" "x" >/dev/null 2>&1 || true )
+olog=$(cat "$W2"/.pastir/runs/*/orchestrator.log 2>/dev/null || true)
+args="$olog"
+[[ $olog == *"CLAUDE-ARGS:"* ]] && r=ok || r=bad
+expect "pastir: missing ORCHESTRATOR_CLI defaults to claude" "$r"
+printf '%s\n' "$pstub_save" > "$T/stub/claude"; chmod +x "$T/stub/claude"
+rm -rf "$W2"
 exit $fail

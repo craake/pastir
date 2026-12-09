@@ -122,6 +122,14 @@ case "$cli" in
     # $flags is spliced in unquoted on purpose: the runner expands it exactly as before.
     cmd="$bin -p --model $(q "$model") $lean_args $flags < $(q "$prompt") 2>>$(q "$log") | tee $(q "$out")" ;;
   codex)  cmd="$bin exec -m $(q "$model") $flags -o $(q "$out") - < $(q "$prompt") 2>&1 | tee -a $(q "$log")" ;;
+  agy)
+    agy_args=""
+    [[ -n "$model" ]] && agy_args="--model $(q "$model")"
+    help_txt=$("$cli" --help 2>&1 || true)
+    if grep -q -- '--disable-slash-commands' <<<"$help_txt"; then
+      agy_args="${agy_args:+$agy_args }--disable-slash-commands"
+    fi
+    cmd="$bin $agy_args $flags -p $(q 'Follow the instructions provided on stdin.') < $(q "$prompt") 2>>$(q "$log") | tee $(q "$out")" ;;
   omp)    cmd="$bin -p --model $(q "$model") $flags < $(q "$prompt") 2>>$(q "$log") | tee $(q "$out")" ;;
   *) die "unsupported CLI '$cli' for role $role" ;;
 esac
@@ -130,7 +138,7 @@ esac
 # API keys / tool config you export in ~/.bashrc. WSL_INTEROP etc. are session-specific: skip them.
 envfile="$RUN/env.sh"
 if [[ ! -f "$envfile" ]]; then
-  export -p | grep -E '^declare -x (PATH|HOME|USER|LANG|LC_[A-Z]+|SHELL|XDG_[A-Z_]+|SSL_CERT_[A-Z_]+|NODE_[A-Z_]+|NVM_[A-Z_]+|BUN_[A-Z_]+|PNPM_HOME|VOLTA_HOME|ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|OPENAI_[A-Z_]+|CODEX_HOME|HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy)=' > "$envfile" || true
+  export -p | grep -E '^declare -x (PATH|HOME|USER|LANG|LC_[A-Z]+|SHELL|XDG_[A-Z_]+|SSL_CERT_[A-Z_]+|NODE_[A-Z_]+|NVM_[A-Z_]+|BUN_[A-Z_]+|PNPM_HOME|VOLTA_HOME|ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|OPENAI_[A-Z_]+|CODEX_HOME|GEMINI_[A-Z_]+|GOOGLE_[A-Z_]+|ANTIGRAVITY_[A-Z_]+|AGY_[A-Z_]+|HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy)=' > "$envfile" || true
   chmod 600 "$envfile"   # may contain API keys
 fi
 
