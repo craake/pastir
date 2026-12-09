@@ -64,7 +64,7 @@ fi
 chmod +x "$dest/bin/"*
 ln -sf "$dest/bin/pastir" "$HOME/.local/bin/pastir"
 ln -sf "$dest/bin/subagent" "$HOME/.local/bin/subagent"
-# Remember this shell's PATH (where claude/codex/node live) for launches from PowerShell,
+# Remember this shell's PATH (where claude/codex/agy/node live) for launches from PowerShell,
 # which start WSL without reading ~/.bashrc. Re-run install.sh if you move those tools.
 printf 'export PATH=%q:"$PATH"\n' "$PATH" > "$dest/config/path.env"
 
@@ -227,7 +227,9 @@ fi
 for c in claude codex git; do
   command -v "$c" >/dev/null && echo "  ✓ $c" || echo "  ✗ $c not found (required)"
 done
-command -v omp >/dev/null && echo "  ✓ omp (optional)" || echo "  - omp not found (optional)"
+for c in agy omp; do
+  command -v "$c" >/dev/null && echo "  ✓ $c (optional)" || echo "  - $c not found (optional)"
+done
 if command -v hc >/dev/null && hc ls >/dev/null 2>&1; then
   echo "  ✓ hc (WSL) reachable — subagents will open as Herdr terminals"
 elif command -v hc.exe >/dev/null && hc.exe ls >/dev/null 2>&1; then

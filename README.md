@@ -34,12 +34,13 @@ unzip pastir.zip && cd pastir && bash install.sh
 
 This installs to `~/.pastir` and links `pastir` and `subagent` into `~/.local/bin`.
 Prerequisites (inside WSL, logged in): `claude` (Claude Code), `codex` (ChatGPT login with
-GPT-6.2 Sol access), `git`. `omp` is optional.
+GPT-6.2 Sol access), `git`. `agy` (Antigravity CLI) and `omp` are optional.
 
 **Quick check before the first real run:**
 ```bash
 claude -p --model opus "say ok"
 codex exec -m gpt-6.2-sol -s read-only "say ok"
+agy --model <id> -p "say ok"   # if using agy (run `agy models` to list IDs)
 ```
 
 ## Use
@@ -80,6 +81,9 @@ Examples:
   `omp` is called as `omp -p --model <id> < prompt`. Confirm with `omp --help` that your version
   accepts those flags and adjust `bin/subagent` (the `omp)` line) if it doesn't.
 - Stronger orchestrator: `ORCHESTRATOR_MODEL=opus`. Sonnet is the default because the orchestrator only routes work.
+- Use Antigravity (`agy`) for any role or the orchestrator:
+  - Subagents: set `*_CLI=agy`, `*_MODEL=<id>` (from `agy models`, or empty for `agy`'s default), and `*_FLAGS` (e.g. `PLANNER_FLAGS='--mode plan --sandbox'`, `IMPLEMENTER_FLAGS='--dangerously-skip-permissions'`, `REVIEWER_FLAGS='--mode plan --sandbox'`).
+  - Orchestrator: set `ORCHESTRATOR_CLI=agy`, `ORCHESTRATOR_MODEL=<id>`, and `ORCHESTRATOR_FLAGS='--mode auto'` (or `'--dangerously-skip-permissions'` for unattended `--headless` runs).
 
 Branch behaviour: set `NEW_BRANCH=yes|no` in `roles.conf` to choose the default (`yes` = new `pastir/<id>` branch per run; `no` = use the checked-out branch). `--new-branch` / `--current-branch` override it per run. Old installs without the key default to `yes`.
 
